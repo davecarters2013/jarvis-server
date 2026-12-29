@@ -1,0 +1,32 @@
+#!/bin/bash
+# Verwaltung im Container: jarvis login | test | code | update | log
+set -u
+[ "$(id -u)" = 0 ] || { echo "Bitte als root ausführen."; exit 1; }
+als() { runuser -u jarvis -- env -i HOME=/home/jarvis USER=jarvis LANG=C.UTF-8 TERM="${TERM:-xterm}" SSH_CONNECTION=1 \
+  PATH=/home/jarvis/.local/bin:/usr/local/bin:/usr/bin:/bin "$@"; }
+cd /home/jarvis || exit 1
+login() {
+  case "$1" in
+    claude)  als claude auth login ;;
+    chatgpt) als codex login --device-auth ;;
+    gemini)  als agy login --no-browser ;;
+    *) echo "Unbekannt: $1 (claude, chatgpt oder gemini)"; return 1 ;;
+  esac
+}
+adresse() { tailscale status --json 2>/dev/null | python3 -c 'import json,sys; print((json.load(sys.stdin).get("Self") or {}).get("DNSName","").rstrip("."))' 2>/dev/null; }
+case "${1:-}" in
+  login)
+    for m in ${2:-claude chatgpt gemini}; do
+      echo; echo "== Anmeldung: $m =="; echo "Öffne den Link im Browser und folge den Schritten."
+      login "$m" || echo "Nicht geklappt. Später erneut mit: jarvis login $m"
+    done ;;
+  test) shift; echo "Test (kann etwas dauern):"; als python3 /opt/jarvis/jarvis_server.py test "$@" ;;
+  code)
+    echo "In der App unter „Modelle und Stimme“ bei „Server“ eintragen:"
+    echo "  Adresse:     $(adresse)"
+    echo "  Zugangscode: $(cat /etc/jarvis/code)" ;;
+  update)
+    als claude update; npm install -g --no-fund --no-audit @openai/codex@latest; als agy update; systemctl restart jarvis ;;
+  log) journalctl -u jarvis -n 50 --no-pager ;;
+  *) echo "Befehle: jarvis login [claude|chatgpt|gemini], jarvis test, jarvis code, jarvis update, jarvis log" ;;
+esac
